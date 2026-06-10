@@ -3,6 +3,7 @@ import numpy as np
 from pathlib import Path
 from dataclasses import dataclass
 from typing import List
+import yaml
 
 ###########---PROCESSES PARAMETERS AND HANDLES ANY ERRORS
 @dataclass
@@ -28,10 +29,9 @@ class SSVEPConfig:
 @dataclass
 class StimulusConfig:
     num_stimuli: int
-    stimuli_shapes: List[str]
     stimuli_frequencies: List[int]
     stimuli_position: List[List[int]]
-    stimuli_size: List[List[int]]
+    stimuli_size: float
 
 
 ##### handling functions ######
@@ -123,8 +123,7 @@ class Config:
 
         # ----PSYCHOPY STIMULUS VALIDATION----
         # VALUE VALIDATION
-        if not (self.stimulus.num_stimuli == len(self.stimulus.stimuli_shapes) == len(self.stimulus.stimuli_frequencies)
-                == len(self.stimulus.stimuli_size)):
+        if not (self.stimulus.num_stimuli ==  len(self.stimulus.stimuli_frequencies)):
             raise ValueError("stimuli number must be equal to the length of arrays for shapes, frequencies, position and size")
         
         # ensure refresh rates are intiger divisors of refresh rate for square waveform
@@ -143,26 +142,25 @@ class Config:
         
         # TYPE VALIDATION
         require_int(self.stimulus.num_stimuli, "number of stimuli")
-        require_array_of_strings(self.stimulus.stimuli_shapes, "stimuli shapes")
         require_array_of_nums(self.stimulus.stimuli_frequencies, "stimuli frequencies")
 
     
-def build_config(params_name='parameters') -> Config:
+def build_config(params_name='config') -> Config:
     # directory where current file lives
     base_dir = Path(__file__).parent
 
     # path to parameters file
-    params_path = base_dir / f"{params_name}.json"
+    params_path = base_dir / f"{params_name}.yaml"
     # print(f"path to parameters file: {params_path}")
 
     # try catch to open file
     try: 
         with open(f'{params_path}', 'r') as file:
-            params = json.load(file)
+            params = yaml.safe_load(file)
     except FileNotFoundError:
-        print("JSON parameters file not found")
+        print("YAML: parameters file not found")
     except json.JSONDecodeError:
-        print("Failed to decode parameters JSON from file")
+        print("Failed to decode parameters YAML from file")
 
     config = Config(
         participant=ParticipantConfig(**params['participant']),

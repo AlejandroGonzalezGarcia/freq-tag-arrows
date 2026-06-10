@@ -17,14 +17,12 @@ def display_message(win, text, display_duration=2.0, location=(0,0), size=1.5):
     win.flip()
     core.wait(display_duration)
 
-def create_fixation(win, targets, direction_to_look, location=[0,0]):
+def create_fixation(win, targets, cued_direction, location=[0,0]):
         # get location of fixation
         if len(targets) > 1:
             # take position of target on side of screen told to look at
             for target in targets:
-                if direction_to_look == "left" and target.position[0] < 0: # direction to look left and target also on left
-                    location = target.position
-                elif direction_to_look == "right" and target.position[0] > 0: # direction to look right and target on right
+                if target.is_cued:
                     location = target.position
             print(f"location of fixation: {location}")
 

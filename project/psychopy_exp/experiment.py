@@ -1,6 +1,6 @@
 from psychopy import visual, event, core
 from .trials import Trial
-from .parameters import build_config
+from .config import build_config
 from .utilities import display_message, save_results, save_to_project, define_mon
 
 def run_experiment(stop_event=None, 
@@ -49,19 +49,27 @@ def run_experiment(stop_event=None,
 
     core.wait(0.5)
 
-    # print("getActualFrameRate:", win.getActualFrameRate(nIdentical=20, nMaxFrames=300))
-    # print("getMsPerFrame:", win.getMsPerFrame(nFrames=240, showVisual=False))
-
     #---- intro message
     intro_text = "Welcome!"
     display_message(win, intro_text)
 
     # create trial list
     trial_list = Trial.create_trials(
-        params.ssvep.num_trials, params.ssvep.trial_duration, params.stimulus.stimuli_shapes,
-        params.stimulus.stimuli_size, params.stimulus.stimuli_frequencies, params.stimulus.stimuli_position,
-        params.monitor.refresh_rate, win
+        num_trials=params.ssvep.num_trials, 
+        trial_duration=params.ssvep.trial_duration,
+        freqs=params.stimulus.stimuli_frequencies, 
+        positions=params.stimulus.stimuli_position,
+        refresh_hz=params.monitor.refresh_rate,
+        waveform=params.ssvep.waveform,
+        size=params.stimulus.stimuli_size,
+        win=win
         )
+    # (num_trials, trial_duration, freqs, positions, refresh_hz, waveform, size, win)
+    # (num_trials, trial_duration, freqs, positions, refresh_hz, win):
+
+    for trial in trial_list:
+        trial.describe_trial()
+
 
     #---- run experiment
     results = Trial.run_all_trials(
@@ -75,10 +83,10 @@ def run_experiment(stop_event=None,
         )
 
     #---- save results
-    if run_dir is not None:
-        save_to_project(results, run_dir)
-    else:
-        save_results(participant_id, results)
+    # if run_dir is not None:
+    #     save_to_project(results, run_dir)
+    # else:
+    #     save_results(participant_id, results)
 
     #---- end message
     end_text = "Thank you for completing the experiment. Bye!"

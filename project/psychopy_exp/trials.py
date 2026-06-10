@@ -4,53 +4,33 @@ import random
 from psychopy import visual, core, event
 from .utilities import display_message, send_marker, decode_flag, send_result, create_fixation
 from pylsl import local_clock
+from itertools import permutations
 
 class Trial:
     trial_list = []
 
-    def __init__(self, target_list, frequencies, locations, refresh_rate, duration):
+    def __init__(self, target_list, refresh_rate, duration, cued_frequency, cued_position):
         self.targets = target_list
-        self.frequencies = frequencies.copy()
-        self.locations = locations.copy()
         self.refresh_rate = refresh_rate
         self.duration = duration
+        self.cued_frequency = cued_frequency
+        self.cued_position = cued_position
+        self.cued_direction = None
+        self.cued_target = None
 
-        # self.target_to_look = None # target corresponding to position user is told to look at
+        # get cued label
+        for target in target_list:
+            if target.is_cued:
+                self.cued_direction = target.label
+                self.cued_target = target
+
         self.target_chosen = None
         self.direction_chosen = None
-        self.target_to_look_at = None
         self.trial_correct = None
-        
         self.fixation = None
-
-        # handle case for one or more targets
-        if len(self.targets) == 1:
-            self.direction = "centre"
-        else:
-            # determine which side the participant will look at if two targets
-            self.direction = random.choice(["left","right"])
-
-        # randomize frequency indices
-        random.shuffle(self.frequencies)
-        # randomize location indices
-        random.shuffle(self.locations)
-
-        # print(f"created trial with locations: {self.locations}")
-
-        # assign a location to a target and the frequency with the corresponding index to that same target
-        for i, target in enumerate(self.targets):
-            target.frequency = self.frequencies[i] 
-            target.position = self.locations[i]
-            target.frames_per_cycle = self.refresh_rate // target.frequency
-            target.update_position()
-
-            # print(f"target: {target.shape} at location: {target.position} ({target.direction}) flickering at frequency: {target.frequency}")
 
         # calculate frames for trial
         self.total_frames = int(self.refresh_rate * self.duration)
-
-        # def create_fixation(win, targets, direction_to_look, location=[0,0])
-        # print(f"created trial with total frames: {self.total_frames}")
     
     def run_trial(self, min_time, win, trial_num, marker_queue=None, decode_active=None, decision_queue=None, results_queue=None):
 
@@ -60,7 +40,7 @@ class Trial:
             send_marker(marker_queue, "trial start", trial_num) # send marker as soon as trial starts
 
         # direct participant where to look
-        direction_message = f"Look at the target on the {self.direction} of the screen."
+        direction_message = f"Look at the target on the {self.cued_direction} of the screen."
         display_message(win, direction_message)
 
         min_frames = int(self.refresh_rate * min_time) # no response possible before this frame is reached
@@ -74,7 +54,7 @@ class Trial:
         event.clearEvents() # clear events
 
         # fixation
-        self.fixation = create_fixation(win, self.targets, self.direction)
+        self.fixation = create_fixation(win, self.targets, self.cued_direction)
         self.fixation.draw()
         win.flip()
         core.wait(1.0)
@@ -101,8 +81,7 @@ class Trial:
             # draw target 
             for target in self.targets:
                 # print(f"Drawing {target.shape}")
-                if target.is_on_this_frame(frameN, target.frames_per_cycle):
-                    target.draw_target()
+                target.draw_target(frameN)
             # send marker for stimulus onset
             if not onset_marker and marker_queue:
                 win.callOnFlip(
@@ -164,9 +143,9 @@ class Trial:
         # map decision to location and determine whether correct or not
         if decision is not None:
             for target in self.targets:
-                if target.frequency == decision['decision']: # flickering frequency equals frequency selected by algorithm
+                if target.freq == decision['decision']: # flickering frequency equals frequency selected by algorithm
                     # assign chosen target based on frequency
-                    print(f"Target selected: {target.shape} at position: {target.position} ({target.direction}) flickering at: {target.frequency} Hz")
+                    print(f"Target selected: {target.shape} at position: {target.position} ({target.label}) flickering at: {target.freq} Hz")
                     self.target_chosen = target
                     if self.target_chosen.position[0] > 0: # case where x coordinates of chosen are on the right half of screen
                         self.direction_chosen = "right"
@@ -174,65 +153,113 @@ class Trial:
                         self.direction_chosen = "left"
                 # if target direction is equal to direction told to look at in the trial
                 if target.direction == self.direction:
-                    self.target_to_look_at = target
-                    print(f"Target to look at: {target.shape} at position: {target.position} ({target.direction}) flickering at: {target.frequency} Hz")
+                    self.cued_target = target
+                    print(f"Target to look at: {target.shape} at position: {target.position} ({target.label}) flickering at: {target.freq} Hz")
 
-        self.trial_correct = True if self.direction == self.direction_chosen else False
+        self.trial_correct = True if self.cued_direction == self.direction_chosen else False
 
         print(f"Trial correct: {self.trial_correct}")
 
         print(f"Trial duration: {clock.getTime()}")
         print(f"Number of frames in trial: {frameN}")
-        # even on trials with no input, create a result at the end of the trial
-        result["response"] = self.direction_chosen
-        result["time_of_response"] = decision_time
-        result["direction_to_look"] = self.direction
-        for i, target in enumerate(self.targets):
-            result[f"{target.shape}"] = {
-                "position": target.position,
-                "frequency": target.frequency
-            }
 
+        result_to_send = {}
+        result_to_send["trial"] = trial_num
+        result_to_send["target_direction"] = self.cued_direction
+        result_to_send["target_frequency"] = self.cued_target.freq
         if results_queue is not None:
-            result_to_send = {}
-            result_to_send["trial"] = trial_num
-            result_to_send["target_direction"] = self.direction
-            result_to_send["target_frequency"] = self.target_to_look_at.frequency
-            result_to_send["response"] = self.direction_chosen
-            result_to_send["response_frequency"] = self.target_chosen.frequency
+            result_to_send["response_frequency"] = self.target_chosen.freq
             result_to_send["rt"] = decision_time
             result_to_send["correct"] = self.trial_correct
+            result_to_send["response"] = self.direction_chosen
             send_result(results_queue, result_to_send)
 
         # print(f"trial results: {result}")
 
-        display_message(win, f"Your decision: {self.direction_chosen}\nTold to look at: {self.direction}")
+        display_message(win, f"Your decision: {self.direction_chosen}\nTold to look at: {self.cued_direction}")
         win.flip()
 
         return result 
 
 
     @staticmethod
-    def create_trials(num_trials, trial_duration, shapes, sizes, freqs, positions, refresh_hz, win):
+    def create_trials(num_trials, trial_duration, freqs, positions, refresh_hz, waveform, size, win):
         """
-        creates list of trials
+        generate counterbalanced SSVEP trials
 
         parameters
         ----
         num_trials: int
-            number of trials to create
+            number of trials to create per permutation
+        
+        freqs: list
+            frequencies to assign to positions
+            ex: [10, 15]
+        
+        positions: list
+            target positions
+        
+        returns
+        -----
+        trials: list of trial objects
         """
-        # initialize trial list
-        trial_list = []
-        for _ in range(num_trials):
-            # initialize target list
-            targets = []
-            # create targets according to parameters
-            for i, shape in enumerate(shapes):
-                targets.append(Target(shape, sizes[i], win))
-            # append trial to trial list
-            trial_list.append(Trial(targets, freqs, positions, refresh_hz, trial_duration))
-        return trial_list
+        if len(freqs) != len(positions):
+            raise ValueError("freqs and positions must have the same length")
+
+    # initialize trial list
+        if len(freqs) != len(positions):
+            raise ValueError("freqs and positions must have the same length.")
+
+        trials = []
+
+        n_targets = len(positions)
+
+        for freq_perm in permutations(freqs):
+            for cued_index in range(n_targets):
+                for _ in range(num_trials):
+
+                    targets = []
+
+                    for i in range(n_targets):
+                        target = {
+                            "position": positions[i],
+                            "frequency": freq_perm[i],
+                            "is_cued": i == cued_index,
+                        }
+
+                        targets.append(target)
+
+                    trial = {
+                        "targets": targets,
+                        "cued_index": cued_index,
+                        "cued_position": positions[cued_index],
+                        "cued_frequency": freq_perm[cued_index],
+                    }
+
+                    trials.append(trial)
+        
+        final_trial_list = []
+        for i, trial in enumerate(trials):
+            target_list = []
+            for target in trial['targets']:
+                target_list.append(Target(
+                    freq=target['frequency'],
+                    is_cued=target['is_cued'],
+                    win=win,
+                    waveform=waveform,
+                    refresh_hz=refresh_hz,
+                    size=size,
+                    position=target['position']
+                ))
+            final_trial_list.append(Trial(
+                target_list=target_list,
+                refresh_rate=refresh_hz,
+                duration=trial_duration,
+                cued_frequency=trial['cued_frequency'],
+                cued_position=trial['cued_position']
+            ))
+        random.shuffle(final_trial_list)
+        return final_trial_list
     
     @staticmethod
     def run_all_trials(trial_list, min_trial_duration, win, marker_queue=None, decode_active=None, trial_pause=3.0, decision_queue=None, results_queue=None):
@@ -275,10 +302,14 @@ class Trial:
         
 
     def describe_trial(self):
-        description = ""
+        description = f"Trial duration: {self.duration}\n\
+cued frequency: {self.cued_frequency}\n\
+cued position: {self.cued_position}\n\
+cued direction: {self.cued_direction}\n"
         for i, target in enumerate(self.targets):
-            description += f"Shape {i+1}: {target.shape}\nfrequency: {target.frequency}\n\
-position: {target.position}\nframes per cycle: {target.frames_per_cycle}"
+            description += f"target {i+1}\nfrequency: {target.freq}\n\
+position: {target.position}\nframes per cycle: {target.frames_per_cycle}\n\
+arrow direction: {target.label}"
             if i < len(self.targets)-1:
                 description += "\n"
         description += "\n"
